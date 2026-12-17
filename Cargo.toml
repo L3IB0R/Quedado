@@ -1,0 +1,106 @@
+[package]
+name = "quedado"
+version = "0.1.0"
+edition = "2024"
+description = "Navegador de texto para Android: sin imágenes, sin vídeo, sin JS. Para leer con los datos justos."
+license = "MIT"
+repository = "https://github.com/L3IB0R/Quedado"
+readme = "README.md"
+
+# La app vive en una biblioteca compartida: cdylib para Android (lo exige
+# cargo-apk) y rlib para el binario de escritorio con el que probamos.
+[lib]
+name = "quedado"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+# HTTP para la única petición que hace la app por página. La compresión
+# la gestionamos nosotras para poder contar los bytes reales de red.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+flate2 = "1"
+brotli-decompressor = "4"
+
+# Emoji incluidos en el binario: en Android no hay fuentes del sistema.
+egui = { version = "0.37", default-features = false, features = [
+    "monochrome_emoji_fonts",
+] }
+
+# eframe común. El backend de ventana y el renderer se eligen por plataforma.
+eframe = { version = "0.37", default-features = false, features = [
+    "default_fonts",
+    "clipboard",
+    "links",
+    "glow",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+    "wayland",
+    "x11",
+    "accesskit",
+    "wgpu",
+    "system_fonts",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+    "android-native-activity",
+] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+# Puente JNI: intents (compartir, abrir fuera) y portapapeles.
+jni = "0.21"
+ndk-context = "0.1"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# --------------------------------------------------------------------------
+# Empaquetado Android (lo usa `cargo apk`).
+# --------------------------------------------------------------------------
+[package.metadata.android]
+package = "com.akaomi.quedado"
+apk_name = "Quedado"
+resources = "res"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 29
+target_sdk_version = 34
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+# La firma del APK se configura solo en la copia local de quien compila:
+# el keystore y su contraseña nunca se versionan.
+[package.metadata.android.application]
+label = "Quedado"
+icon = "@mipmap/ic_launcher"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+
+[package.metadata.android.application.activity]
+config_changes = "orientation|keyboardHidden|screenSize"
+exported = true
+
+# Lanzar la app.
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
+
+# Recibir enlaces compartidos desde WhatsApp, Telegram, el navegador…
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.SEND"]
+categories = ["android.intent.category.DEFAULT"]
+data = [{ mime_type = "text/plain" }]
+
+# Abrir enlaces http/https con Quedado.
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.VIEW"]
+categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"]
+data = [{ scheme = "http" }, { scheme = "https" }]
