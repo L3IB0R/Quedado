@@ -5,6 +5,12 @@
 <h1 align="center">Quedado</h1>
 <p align="center"><em>Leer con los datos justos.</em></p>
 
+<p align="center">
+  <a href="https://quedado.surge.sh"><img alt="Web" src="https://img.shields.io/badge/web-quedado.surge.sh-6ee7a8"></a>
+  <a href="https://github.com/L3IB0R/Quedado/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/L3IB0R/Quedado?color=6ee7a8"></a>
+  <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-6ee7a8">
+</p>
+
 Quedado es un navegador de **solo texto** para Android: baja HTML, lo limpia y lo
 pinta sin imágenes, vídeo, CSS, JavaScript, fuentes web ni audio. Una pestaña,
 una sola petición por página, sin cuentas, sin historial en disco y sin rastreo.
