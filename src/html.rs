@@ -34,6 +34,15 @@ pub enum Bloque {
         items: Vec<Vec<Run>>,
     },
     Cita(Vec<Run>),
+    /// Tabla simple: filas de celdas, cada celda con sus runs.
+    Tabla {
+        filas: Vec<Vec<Vec<Run>>>,
+    },
+    /// Término y definición de una lista `<dl>`.
+    Definicion {
+        termino: Vec<Run>,
+        definicion: Vec<Run>,
+    },
     Pre(String),
     Separador,
 }
@@ -72,6 +81,23 @@ impl Articulo {
                     }
                     s.push('\n');
                 }
+                Bloque::Tabla { filas } => {
+                    for fila in filas {
+                        let celdas: Vec<String> = fila.iter().map(|c| texto_de(c)).collect();
+                        s.push_str(&celdas.join(" | "));
+                        s.push('\n');
+                    }
+                    s.push('\n');
+                }
+                Bloque::Definicion {
+                    termino,
+                    definicion,
+                } => {
+                    s.push_str(&texto_de(termino));
+                    s.push('\n');
+                    s.push_str(&texto_de(definicion));
+                    s.push_str("\n\n");
+                }
                 Bloque::Pre(t) => {
                     s.push_str(t);
                     s.push_str("\n\n");
@@ -97,6 +123,13 @@ impl Articulo {
                     contar(runs)
                 }
                 Bloque::Lista { items, .. } => items.iter().map(|i| contar(i)).sum(),
+                Bloque::Tabla { filas } => {
+                    filas.iter().flat_map(|f| f.iter()).map(|c| contar(c)).sum()
+                }
+                Bloque::Definicion {
+                    termino,
+                    definicion,
+                } => contar(termino) + contar(definicion),
                 _ => 0,
             })
             .sum()
@@ -247,6 +280,13 @@ struct Lista {
     items: Vec<Vec<Run>>,
 }
 
+#[derive(Default)]
+struct Tabla {
+    filas: Vec<Vec<Vec<Run>>>,
+    fila: Vec<Vec<Run>>,
+    celda: Option<Vec<Run>>,
+}
+
 struct Parser<'a> {
     s: &'a str,
     base: Option<Url>,
@@ -259,6 +299,11 @@ struct Parser<'a> {
     nivel: u8,
     cita: u32,
     lista: Option<Lista>,
+    tabla: Option<Tabla>,
+    dl: u32,
+    dt: bool,
+    dd: bool,
+    termino: Option<Vec<Run>>,
     pre: Option<String>,
     chars: usize,
     truncado: bool,
@@ -277,6 +322,11 @@ fn parsear(html: &str, base: Option<Url>, titulo: String, url: &str) -> Articulo
         nivel: 0,
         cita: 0,
         lista: None,
+        tabla: None,
+        dl: 0,
+        dt: false,
+        dd: false,
+        termino: None,
         pre: None,
         chars: 0,
         truncado: false,
@@ -318,6 +368,9 @@ impl<'a> Parser<'a> {
         self.cerrar_bloque();
         if let Some(l) = self.lista.take() {
             self.empujar_lista(l);
+        }
+        if self.tabla.is_some() {
+            self.cerrar_tabla();
         }
     }
 
@@ -375,7 +428,49 @@ impl<'a> Parser<'a> {
     fn abrir(&mut self, nombre: &str, attrs: &str) {
         match nombre {
             "br" => self.cerrar_bloque(),
-            n if BLOQUE.contains(&n) || n == "td" || n == "th" => self.cerrar_bloque(),
+            "table" => self.abrir_tabla(),
+            "tr" => {
+                if self.tabla.is_some() {
+                    self.tabla_nueva_fila();
+                } else {
+                    self.cerrar_bloque();
+                }
+            }
+            "td" | "th" => {
+                if self.tabla.is_some() {
+                    self.tabla_nueva_celda();
+                } else {
+                    self.cerrar_bloque();
+                }
+            }
+            "thead" | "tbody" | "tfoot" => {
+                if self.tabla.is_none() {
+                    self.cerrar_bloque();
+                }
+            }
+            "dl" => {
+                self.cerrar_bloque();
+                self.dl += 1;
+            }
+            "dt" => {
+                self.cerrar_bloque();
+                if self.dl > 0 {
+                    self.dd = false;
+                    self.dt = true;
+                } else {
+                    self.nivel = 4;
+                }
+            }
+            "dd" => {
+                self.cerrar_bloque();
+                if self.dl > 0 {
+                    self.dt = false;
+                    self.dd = true;
+                } else {
+                    self.cita += 1;
+                }
+            }
+            n if BLOQUE.contains(&n) => self.cerrar_bloque(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.cerrar_bloque();
                 self.nivel = nombre[1..].parse().unwrap_or(2);
@@ -410,7 +505,56 @@ impl<'a> Parser<'a> {
     fn cerrar(&mut self, nombre: &str) {
         match nombre {
             "br" => {}
-            n if BLOQUE.contains(&n) || n == "td" || n == "th" => self.cerrar_bloque(),
+            "table" => {
+                if self.tabla.is_some() {
+                    self.cerrar_tabla();
+                } else {
+                    self.cerrar_bloque();
+                }
+            }
+            "tr" => {
+                if self.tabla.is_some() {
+                    self.tabla_cerrar_fila();
+                } else {
+                    self.cerrar_bloque();
+                }
+            }
+            "td" | "th" => {
+                if self.tabla.is_some() {
+                    self.cerrar_bloque();
+                    self.tabla_cerrar_celda();
+                } else {
+                    self.cerrar_bloque();
+                }
+            }
+            "thead" | "tbody" | "tfoot" => {
+                if self.tabla.is_none() {
+                    self.cerrar_bloque();
+                }
+            }
+            "dl" => {
+                self.cerrar_bloque();
+                self.dt = false;
+                self.dd = false;
+                if let Some(t) = self.termino.take() {
+                    self.bloques.push(Bloque::Titulo { nivel: 4, runs: t });
+                }
+                self.dl = self.dl.saturating_sub(1);
+            }
+            "dt" => {
+                self.cerrar_bloque();
+                self.dt = false;
+                self.nivel = 0;
+            }
+            "dd" => {
+                self.cerrar_bloque();
+                if self.dl > 0 {
+                    self.dd = false;
+                } else {
+                    self.cita = self.cita.saturating_sub(1);
+                }
+            }
+            n if BLOQUE.contains(&n) => self.cerrar_bloque(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.cerrar_bloque();
                 self.nivel = 0;
@@ -464,11 +608,87 @@ impl<'a> Parser<'a> {
                 items.push(runs);
             }
         }
-        if !items.is_empty() {
-            self.bloques.push(Bloque::Lista {
-                ordenada: l.ordenada,
-                items,
-            });
+        if items.is_empty() {
+            return;
+        }
+        // Una lista dentro de una celda de tabla se queda en esa celda.
+        if let Some(t) = &mut self.tabla {
+            if t.celda.is_none() {
+                t.celda = Some(Vec::new());
+            }
+            if let Some(celda) = &mut t.celda {
+                for item in items {
+                    if !celda.is_empty() {
+                        celda.push(Run {
+                            texto: " · ".into(),
+                            ..Default::default()
+                        });
+                    }
+                    celda.extend(item);
+                }
+            }
+            return;
+        }
+        self.bloques.push(Bloque::Lista {
+            ordenada: l.ordenada,
+            items,
+        });
+    }
+
+    fn abrir_tabla(&mut self) {
+        self.cerrar_bloque();
+        if self.tabla.is_none() {
+            self.tabla = Some(Tabla::default());
+        }
+    }
+
+    fn tabla_nueva_fila(&mut self) {
+        self.cerrar_bloque();
+        self.tabla_cerrar_celda();
+        if let Some(t) = &mut self.tabla
+            && !t.fila.is_empty()
+        {
+            t.filas.push(std::mem::take(&mut t.fila));
+        }
+    }
+
+    fn tabla_cerrar_fila(&mut self) {
+        self.cerrar_bloque();
+        self.tabla_cerrar_celda();
+        if let Some(t) = &mut self.tabla
+            && !t.fila.is_empty()
+        {
+            t.filas.push(std::mem::take(&mut t.fila));
+        }
+    }
+
+    fn tabla_nueva_celda(&mut self) {
+        self.cerrar_bloque();
+        self.tabla_cerrar_celda();
+        if let Some(t) = &mut self.tabla {
+            t.celda = Some(Vec::new());
+        }
+    }
+
+    fn tabla_cerrar_celda(&mut self) {
+        if let Some(t) = &mut self.tabla
+            && let Some(mut runs) = t.celda.take()
+        {
+            limpiar_runs(&mut runs);
+            if !runs.is_empty() {
+                t.fila.push(runs);
+            }
+        }
+    }
+
+    fn cerrar_tabla(&mut self) {
+        self.cerrar_bloque();
+        self.tabla_cerrar_celda();
+        self.tabla_cerrar_fila();
+        if let Some(t) = self.tabla.take()
+            && !t.filas.is_empty()
+        {
+            self.bloques.push(Bloque::Tabla { filas: t.filas });
         }
     }
 
@@ -479,6 +699,37 @@ impl<'a> Parser<'a> {
         let mut runs = std::mem::take(&mut self.runs);
         limpiar_runs(&mut runs);
         if runs.is_empty() {
+            return;
+        }
+        if let Some(t) = &mut self.tabla {
+            if t.celda.is_none() {
+                t.celda = Some(Vec::new());
+            }
+            if let Some(celda) = &mut t.celda {
+                if !celda.is_empty() {
+                    celda.push(Run {
+                        texto: " ".into(),
+                        ..Default::default()
+                    });
+                }
+                celda.extend(runs);
+            }
+            return;
+        }
+        if self.dt {
+            self.termino = Some(runs);
+            return;
+        }
+        if self.dd {
+            self.dd = false;
+            if let Some(termino) = self.termino.take() {
+                self.bloques.push(Bloque::Definicion {
+                    termino,
+                    definicion: runs,
+                });
+            } else {
+                self.bloques.push(Bloque::Parrafo(runs));
+            }
             return;
         }
         if let Some(l) = &mut self.lista {
@@ -643,6 +894,41 @@ fn limpiar(bloques: Vec<Bloque>) -> Vec<Bloque> {
                     salida.push(Bloque::Lista {
                         ordenada,
                         items: limpios,
+                    });
+                }
+            }
+            Bloque::Tabla { filas } => {
+                let mut limpias = Vec::new();
+                for fila in filas {
+                    let mut celdas = Vec::new();
+                    for mut celda in fila {
+                        limpiar_runs(&mut celda);
+                        if !celda.is_empty() {
+                            celdas.push(celda);
+                        }
+                    }
+                    if !celdas.is_empty() {
+                        limpias.push(celdas);
+                    }
+                }
+                if !limpias.is_empty() {
+                    anterior = None;
+                    salida.push(Bloque::Tabla { filas: limpias });
+                }
+            }
+            Bloque::Definicion {
+                termino,
+                definicion,
+            } => {
+                let mut termino = termino;
+                let mut definicion = definicion;
+                limpiar_runs(&mut termino);
+                limpiar_runs(&mut definicion);
+                if !termino.is_empty() && !definicion.is_empty() {
+                    anterior = None;
+                    salida.push(Bloque::Definicion {
+                        termino,
+                        definicion,
                     });
                 }
             }
@@ -1124,6 +1410,36 @@ mod tests {
         assert!(texto.contains("1. Primero"));
         assert!(texto.contains("2. Segundo"));
         assert!(texto.contains("Cita famosa."));
+    }
+
+    #[test]
+    fn tablas_y_definiciones() {
+        let html = r#"<body><p>Un párrafo lo bastante largo como para que el artículo no se considere vacío ni dependiente de JavaScript, con varias palabras normales y corrientes.</p>
+        <table><thead><tr><th>Planeta</th><th>Lunas</th></tr></thead>
+        <tbody><tr><td>Marte</td><td>2</td></tr><tr><td>Júpiter</td><td><a href="/lunas">95</a></td></tr></tbody></table>
+        <dl><dt>HTTP</dt><dd>Protocolo para transferir páginas web.</dd>
+        <dt>HTML</dt><dd>Lenguaje de marcado para escribir esas páginas.</dd></dl>
+        </body>"#;
+        let a = extraer(html, "https://ejemplo.com/");
+        let tabla = a.bloques.iter().find_map(|b| match b {
+            Bloque::Tabla { filas } => Some(filas),
+            _ => None,
+        });
+        let filas = tabla.expect("debe haber una tabla");
+        assert_eq!(filas.len(), 3);
+        assert_eq!(texto_de(&filas[0][0]), "Planeta");
+        assert_eq!(texto_de(&filas[2][1]), "95");
+        let definiciones = a
+            .bloques
+            .iter()
+            .filter(|b| matches!(b, Bloque::Definicion { .. }))
+            .count();
+        assert_eq!(definiciones, 2);
+        let texto = a.texto_plano();
+        assert!(texto.contains("Marte | 2"));
+        assert!(texto.contains("HTTP\nProtocolo"));
+        assert!(texto.contains("HTML\nLenguaje"));
+        assert_eq!(a.enlaces(), 1);
     }
 
     #[test]

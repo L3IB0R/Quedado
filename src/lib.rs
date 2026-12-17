@@ -52,6 +52,7 @@ fn android_main(app: android_activity::AndroidApp) {
         paths::set_android_files(dir);
     }
     android::guardar_actividad(app.activity_as_ptr());
+    android::guardar_app(app.clone());
     // ¿Nos abrieron para compartir un enlace o abrir una URL?
     let compartido = android::enlace_compartido();
     let mut opts = native_options();

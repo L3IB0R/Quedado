@@ -6,6 +6,9 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use android_activity::AndroidApp;
 
 use anyhow::{Result, anyhow, bail};
 use jni::objects::{JObject, JString, JValue};
@@ -20,6 +23,16 @@ static ACTIVIDAD: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 /// Guarda la actividad para el resto de llamadas JNI.
 pub fn guardar_actividad(ptr: *mut c_void) {
     ACTIVIDAD.store(ptr, Ordering::Release);
+}
+
+/// Copia de `AndroidApp` para poder pedir cosas al hilo de interfaz de Java
+/// (la ventana de Android solo se puede tocar desde ese hilo).
+static APP: OnceLock<Mutex<Option<AndroidApp>>> = OnceLock::new();
+
+/// Guarda la aplicación de Android para el resto de llamadas.
+pub fn guardar_app(app: AndroidApp) {
+    let slot = APP.get_or_init(|| Mutex::new(None));
+    *slot.lock().unwrap() = Some(app);
 }
 
 /// Ejecuta `f` con un `JNIEnv` adjunto al hilo actual y la actividad.
@@ -186,6 +199,63 @@ pub fn compartir(texto: &str) -> Result<()> {
         if env.exception_check()? {
             env.exception_clear()?;
             bail!("no pude abrir el menú de compartir");
+        }
+        Ok(())
+    })
+}
+
+/// Activa o desactiva `FLAG_KEEP_SCREEN_ON` en la ventana de la actividad
+/// (pantalla encendida mientras se lee).
+///
+/// La ventana de Android pertenece al hilo de interfaz de Java, así que el
+/// cambio se pide a ese hilo; hacerlo desde el hilo nativo lanza
+/// `CalledFromWrongThreadException`. Dentro del hilo de interfaz solo se usa
+/// JNI crudo: tocar `AndroidApp` ahí se bloquearía con sus cerrojos.
+pub fn mantener_pantalla_encendida(activa: bool) -> Result<()> {
+    let Some(app) = APP.get().and_then(|slot| slot.lock().unwrap().clone()) else {
+        bail!("sin aplicación de Android");
+    };
+    app.run_on_java_main_thread(Box::new(move || {
+        if let Err(e) = cambiar_flag_pantalla(activa) {
+            eprintln!("[quedado] pantalla encendida: {e:#}");
+        }
+    }));
+    Ok(())
+}
+
+/// Pone o quita `FLAG_KEEP_SCREEN_ON` en la ventana (hilo de interfaz).
+fn cambiar_flag_pantalla(activa: bool) -> Result<()> {
+    con_actividad(move |env, actividad| {
+        let ventana = env
+            .call_method(actividad, "getWindow", "()Landroid/view/Window;", &[])?
+            .l()?;
+        if ventana.is_null() {
+            bail!("sin ventana de Android");
+        }
+        // android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        const FLAG_KEEP_SCREEN_ON: i32 = 0x0000_0080;
+        let metodo = if activa { "addFlags" } else { "clearFlags" };
+        let llamada = env.call_method(
+            &ventana,
+            metodo,
+            "(I)V",
+            &[JValue::Int(FLAG_KEEP_SCREEN_ON)],
+        );
+        if let Err(error) = llamada {
+            if !env.exception_check()? {
+                return Err(error.into());
+            }
+            let excepcion = env.exception_occurred()?;
+            env.exception_clear()?;
+            let mut detalle = String::from("excepción de Java sin mensaje");
+            if let Ok(valor) = env.call_method(&excepcion, "toString", "()Ljava/lang/String;", &[])
+                && let Ok(texto_j) = valor.l()
+                && !texto_j.is_null()
+                && let Ok(texto) = jstring_a_texto(env, texto_j)
+            {
+                detalle = texto;
+            }
+            bail!("no pude cambiar el ajuste de pantalla encendida: {detalle}");
         }
         Ok(())
     })

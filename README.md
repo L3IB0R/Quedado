@@ -34,12 +34,24 @@ una sola petición por página, sin cuentas, sin historial en disco y sin rastre
 ## Qué hace
 
 - **Lee páginas HTML** (y texto plano): extrae título, párrafos, listas, citas,
-  títulos, bloques de código y enlaces, y descarta menús, pies y relleno.
+  títulos, bloques de código, enlaces, **tablas simples** (celdas en texto) y
+  **listas de definiciones**, y descarta menús, pies y relleno.
 - **Enlaces tocables** dentro del texto: se ve a dónde llevan y se abren en la
   misma pestaña. Las flechas ◀ y ▶ recorren el historial de la sesión (hasta 20
   páginas, solo en memoria).
 - **Barra de dirección y búsqueda**: escribe `https://…`, un dominio como
-  `es.wikipedia.org` o directamente unas palabras para buscar.
+  `es.wikipedia.org` o directamente unas palabras para buscar. Con la **×** se
+  limpia el campo de un toque; «Ir» o Enter navegan.
+- **Buscar en la página**: barra fija sobre el lector con resaltado de todas las
+  coincidencias, la actual destacada, contador `n/m`, botones ◀ ▶ (o Enter) para
+  saltar entre ellas y **×** para cerrar. Todo en memoria, sin red; hasta 500
+  coincidencias.
+- **Progreso de lectura y volver arriba**: el pie muestra el porcentaje leído,
+  una línea fina marca el avance y aparece un botón flotante **↑** cuando bajas
+  lo suficiente.
+- **Mantener pantalla encendida**: opción de lectura que activa
+  `FLAG_KEEP_SCREEN_ON` por JNI mientras lees (y lo quita al volver al inicio o
+  salir a un error).
 - **Dos buscadores sin JavaScript**: DuckDuckGo (HTML) por defecto y Bing (HTML
   móvil) como alternativa. Los resultados se pintan como una página más:
   título enlazado, resumen y enlace.
@@ -49,8 +61,20 @@ una sola petición por página, sin cuentas, sin historial en disco y sin rastre
   primer enlace; si no hay, se usa como búsqueda.
 - **Abrir en el navegador externo** y **compartir el enlace** desde el pie o el
   menú; **copiar el texto de la página** al portapapeles.
-- **Ajustes**: tema oscuro (por defecto) o claro, letra de 13 a 28 pt y
-  buscador. Se recuerdan entre sesiones; nada más se guarda.
+- **Seis temas por paleta**: Menta (oscuro por defecto), Papel, Sepia, Alto
+  contraste, Noche OLED y Azul noche, con muestra de cada uno y aplicación
+  inmediata. Todos cumplen contraste AA (≥ 4,5:1) y el antiguo ajuste
+  `oscuro: true/false` se migra solo.
+- **Ajustes de lectura**: letra de 13 a 32 pt, ancho de columna (Estrecho,
+  Medio, Amplio), interlineado (Compacto, Normal, Amplio), espaciado entre
+  letras, **letra monoespaciada** para todo el texto, **enlaces más visibles**
+  (subrayado más grueso; egui no trae negrita real), **controles grandes** y
+  **Restablecer apariencia**.
+- **Dirección bajo control**: × limpia el campo; en el menú, «Copiar
+  dirección» copia la URL actual además de compartirla o abrirla fuera.
+- **Ajustes**: tema, letra, ancho, interlineado, espaciado, monoespaciada,
+  enlaces fuertes, controles grandes, pantalla encendida y buscador. Se
+  recuerdan entre sesiones; nada más se guarda.
 - **Mensajes claros** cuando algo no se puede leer: páginas que dependen de
   JavaScript, PDF, imágenes, vídeo, audio o errores de red/HTTP, con botón para
   abrir fuera, reintentar o volver.
@@ -60,8 +84,10 @@ una sola petición por página, sin cuentas, sin historial en disco y sin rastre
 - No descarga ni muestra **imágenes, vídeo, audio, PDF, CSS, JavaScript ni
   fuentes web**. Tampoco ejecuta scripts.
 - No guarda **caché, cookies, historial ni marcadores** en disco. Lo único que
-  escribe es `ajustes.json` (letra, tema y buscador) en el almacenamiento
-  privado de la app.
+  escribe es `ajustes.json` (apariencia, lectura y buscador) en el
+  almacenamiento privado de la app.
+- Las mejoras de lectura no añaden peticiones, fuentes externas, imágenes ni
+  animaciones: todo es texto y color sobre lo que ya se descargó.
 - No hay pestañas, cuentas, inicio de sesión, descargas, formularios ni
   extensiones. Una página cada vez.
 - No hay listas negras ni bloqueo selectivo: la economía de datos es por
@@ -107,8 +133,8 @@ una sola petición por página, sin cuentas, sin historial en disco y sin rastre
 - El cliente HTTP no guarda cookies. Cada página se pide limpia.
 - Historial, páginas y texto viven **solo en memoria** mientras la app está
   abierta; al cerrarla se van.
-- En disco solo queda `ajustes.json` con el tamaño de letra, el tema y el
-  buscador elegido.
+- En disco solo queda `ajustes.json` con la apariencia, los ajustes de lectura
+  y el buscador elegido.
 - La app pide un único permiso: `INTERNET`.
 
 ## Limitaciones conocidas
@@ -132,20 +158,39 @@ una sola petición por página, sin cuentas, sin historial en disco y sin rastre
   las páginas guardadas en memoria (máximo 20).
 - **Solo Android 10+ y arm64**. En escritorio (Linux) compila para probar y
   afinar el lector, pero la app está pensada para el teléfono.
+- **Tablas y definiciones simples**: las tablas se pintan como filas de celdas
+  de texto (sin anchos, colores ni celdas combinadas) y las listas `<dl>` como
+  término + definición con sangría; el resto se lee en orden.
+- **Buscar en la página**: solo mira el texto ya extraído de la página actual
+  (no encuentra lo que había en scripts, menús descartados ni imágenes) y se
+  limita a 500 coincidencias; se vacía al navegar o recargar.
+- **Mantener pantalla encendida**: se activa solo mientras Quedado está leyendo
+  (cargando o con un artículo abierto); al volver al inicio o salir se apaga.
 - **No es un navegador completo**: es un lector de texto con lo justo para
-  leer, buscar y compartir.
+  leer, buscar, ajustar la lectura y compartir.
 
 ## Uso
 
 - **Arriba**: ◀ atrás · ▶ adelante · ⟳ recargar · campo de dirección/búsqueda ·
-  **Ir** · ☰ menú. Al tocar el campo con una dirección, se selecciona entera
-  para escribir otra encima.
-- **Menú ☰**: tamaño de letra (A− / A+), tema oscuro, buscador, compartir
-  enlace, abrir en navegador externo, copiar el texto de la página y volver al
+  **×** para limpiarlo · **Ir** · ☰ menú. Al tocar el campo con una dirección,
+  se selecciona entera para escribir otra encima. Con «Controles grandes» la
+  barra se parte en dos filas para que todo quepa en pantallas estrechas.
+- **Menú ☰** (con desplazamiento si no cabe): **Tema** con muestras, tamaño de
+  letra (A− / A+), **Ancho de columna**, **Interlineado**, **Espaciado entre
+  letras**, **Letra monoespaciada**, **Enlaces más visibles**, **Controles
+  grandes**, **Restablecer apariencia**, **Buscador**, **Buscar en la página**,
+  **Mantener pantalla encendida**, compartir enlace, abrir en navegador
+  externo, **Copiar dirección**, copiar el texto de la página y volver al
   inicio.
-- **Pie**: bytes de red de la página y de la sesión (o el aviso del momento),
-  y accesos rápidos a Compartir y Abrir fuera.
-- **Enlaces**: se ven en verde menta y subrayados; tócalos para seguirlos.
+- **Pie**: bytes de red de la página, porcentaje leído y sesión (o el aviso del
+  momento), y accesos rápidos a Compartir y Abrir fuera (con controles grandes,
+  Abrir fuera queda en el menú).
+- **Lectura**: la línea fina del borde inferior marca el progreso; al bajar
+  aparece **↑** para volver arriba. Toca un enlace (subrayado más grueso si
+  activas «Enlaces más visibles») para seguirlo.
+- **Buscar dentro**: si abres «Buscar en la página», escribe y usa ◀ ▶ o Enter
+  para recorrer las coincidencias; la actual se ve con fondo de enlace y texto
+  del color de fondo, las demás con un tinte suave.
 - **Compartir desde otra app**: selecciona texto o un enlace → Compartir →
   Quedado.
 
@@ -214,9 +259,9 @@ Los iconos del lanzador (`res/mipmap-*/ic_launcher.png`) se generan con
 | `src/main.rs` | Binario de escritorio; opciones `--selftest` y `--dump URL`. |
 | `src/app.rs` | Interfaz egui, estados, historial en memoria, menú, ajustes. |
 | `src/fetch.rs` | La única petición HTTP, compresión, tope de tamaño y errores en español. |
-| `src/html.rs` | Tokenizador y lector HTML: bloques, runs, enlaces, limpieza, detección de JS. |
+| `src/html.rs` | Tokenizador y lector HTML: bloques, runs, enlaces, tablas simples, definiciones, limpieza, detección de JS. |
 | `src/search.rs` | Buscadores sin JS (DuckDuckGo HTML y Bing HTML) y sus resultados. |
-| `src/android.rs` | Puente JNI: intent compartido, abrir fuera, compartir y portapapeles. |
+| `src/android.rs` | Puente JNI: intent compartido, abrir fuera, compartir, portapapeles y pantalla encendida. |
 | `src/paths.rs` | Rutas de datos (almacenamiento privado en Android). |
 | `src/selftest.rs` | Pruebas en vivo del lector (`--selftest`, `--dump`). |
 | `assets/icono.py` | Genera el icono de la app y los mipmaps. |

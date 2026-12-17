@@ -1,6 +1,6 @@
 [package]
 name = "quedado"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Navegador de texto para Android: sin imágenes, sin vídeo, sin JS. Para leer con los datos justos."
 license = "MIT"
